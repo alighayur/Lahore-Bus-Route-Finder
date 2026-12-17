@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Lahore Bus Route Finder</title>
+    <meta name="claude:search" content="A student data structures project that finds bus routes between stops in Lahore. Pick two stops to get the shortest distance route with Dijkstra or the fewest stops route with BFS, search stops, explore with DFS, add roads and see search history. Simple red and white web page.">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+body {
+    font-family: Arial, sans-serif;
+    background-color: #f2f2f2;
+    margin: 0;
+}
+.header {
+    background-color: #c0392b;
+    color: white;
+    text-align: center;
+    padding: 15px;
+}
+.header h1 {
+    margin: 0;
+}
+.header p {
+    margin: 5px 0 0 0;
+}
+.container {
+    width: 80%;
+    margin: auto;
+    padding: 20px;
+}
+.box {
+    background-color: white;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    padding: 15px;
+    margin-bottom: 20px;
+}
+h2 {
+    color: #c0392b;
+    margin-top: 0;
+}
+select, input {
+    padding: 6px;
+    margin: 5px;
+    width: 180px;
+}
+button {
+    background-color: #c0392b;
+    color: white;
+    border: none;
+    padding: 8px 12px;
+    margin: 5px;
+    cursor: pointer;
+    border-radius: 3px;
+}
+button:hover {
+    background-color: #a93226;
+}
+.result {
+    margin-top: 10px;
+    line-height: 1.6;
+}
+.path {
+    color: green;
+    font-weight: bold;
+}
+.error {
+    color: red;
+}
+</style>
+</head>
+<body>
+<div class="header">
+    <h1>Lahore Bus Route Finder</h1>
+</div>
+<div class="container">
+    <div class="box">
+        <h2>Find Route</h2>
+        <label>From:</label>
+        <select id="from"></select>
+        <label>To:</label>
+        <select id="to"></select>
+        <br><br>
+        <button onclick="findShortest()">Shortest Distance</button>
+        <button onclick="findLeastStops()">Least Stops </button>
+        <div id="result" class="result"></div>
+    </div>
+    <div class="box">
+        <h2>Search Stop</h2>
+        <input type="text" id="searchName" placeholder="enter stop name">
+        <button onclick="searchStop()">Search</button>
+        <button onclick="exploreDFS()">Explore</button>
+        <div id="searchResult" class="result"></div>
+    </div>
+    <div class="box">
+        <h2>Add New Road</h2>
+        <input type="text" id="stopA" placeholder="stop 1">
+        <input type="text" id="stopB" placeholder="stop 2">
+        <input type="number" id="km" placeholder="distance (km)">
+        <button onclick="addNewRoad()">Add</button>
+        <div id="addResult" class="result"></div>
+    </div>
+    <div class="box">
+        <h2>Search History</h2>
+        <button onclick="clearHistory()">Clear</button>
+        <div id="history" class="result"></div>
+    </div>
+
+    <div class="box">
+        <h2>All Routes</h2>
+        <button onclick="showAllRoutes()">Show Adjacency List</button>
+        <div id="allRoutes" class="result"></div>
+    </div>
+</div>
+<script>
+var stops = [];
+var stopIndex = {};   
+var graph = [];
+class Queue {
+    constructor() {
+        this.items = [];
+        this.front = 0;
+    }
+    enqueue(x) {
+        this.items.push(x);
+    }
+    dequeue() {
+        var x = this.items[this.front];
+        this.front++;
+        return x;
+    }
+    isEmpty() {
+        return this.front == this.items.length;
+    }
+}
+class Stack {
+    constructor() {
+        this.arr = [];
+        this.top = -1;
+    }
+    push(x) {
+        this.top++;
+        this.arr[this.top] = x;
+    }
+    pop() {
+        var x = this.arr[this.top];
+        this.top--;
+        return x;
+    }
+    isEmpty() {
+        return this.top == -1;
+    }
+}
+class PriorityQueue {
+    constructor() {
+        this.items = [];
+    }
+    insert(node, dist) {
+        var i = 0;
+        while (i < this.items.length && this.items[i].dist <= dist) {
+            i++;
+        }
+        this.items.splice(i, 0, { node: node, dist: dist });
+    }
+    removeMin() {
+        return this.items.shift();
+    }
+    isEmpty() {
+        return this.items.length == 0;
+    }
+}
+class HistoryNode {
+    constructor(data) {
+        this.data = data;
+        this.next = null;
+    }
+}
+class LinkedList {
+    constructor() {
+        this.head = null;
+        this.size = 0;
+    }
+    addFirst(data) {
+        var n = new HistoryNode(data);
+        n.next = this.head;
+        this.head = n;
+        this.size++;
+        if (this.size > 5) {
+            this.removeLast();
+        }
+    }
+    removeLast() {
+        if (this.head == null) return;
+        if (this.head.next == null) {
+            this.head = null;
+            this.size = 0;
+            return;
+        }
+        var temp = this.head;
+        while (temp.next.next != null) {
+            temp = temp.next;
+        }
+        temp.next = null;
+        this.size--;
+    }
+    clear() {
+        this.head = null;
+        this.size = 0;
+    }
+}
+var searchHistory = new LinkedList();
+function addStop(name) {
+    if (stopIndex[name] != undefined) {
+        return;
+    }
+    stopIndex[name] = stops.length;
+    stops.push(name);
+    graph.push([]);
+}
+function addRoad(a, b, km) {
+    addStop(a);
+    addStop(b);
+    var i = stopIndex[a];
+    var j = stopIndex[b];
+    graph[i].push({ to: j, dist: km });
+    graph[j].push({ to: i, dist: km });
+}
+function loadData() {
+    addRoad("Shahdara", "Azadi Chowk", 4);
+    addRoad("Azadi Chowk", "Data Darbar", 2);
+    addRoad("Azadi Chowk", "Railway Station", 3);
+    addRoad("Data Darbar", "Bhati Gate", 1);
+    addRoad("Data Darbar", "Railway Station", 3);
+    addRoad("Bhati Gate", "Anarkali", 1.5);
+    addRoad("Railway Station", "Lakshmi Chowk", 2);
+    addRoad("Lakshmi Chowk", "Mall Road", 2);
+    addRoad("Anarkali", "Mall Road", 1.5);
+    addRoad("Mall Road", "Shadman", 3);
+    addRoad("Mall Road", "Cantt", 6);
+    addRoad("Shadman", "Ichhra", 2);
+    addRoad("Ichhra", "Qartaba Chowk", 2);
+    addRoad("Ichhra", "Kalma Chowk", 3);
+    addRoad("Kalma Chowk", "Liberty", 2);
+    addRoad("Liberty", "Gulberg", 2);
+    addRoad("Kalma Chowk", "Model Town", 4);
+    addRoad("Kalma Chowk", "Garden Town", 2);
+    addRoad("Garden Town", "Model Town", 3);
+    addRoad("Model Town", "Township", 5);
+    addRoad("Township", "Johar Town", 4);
+    addRoad("Garden Town", "Johar Town", 6);
+    addRoad("Johar Town", "Wapda Town", 5);
+    addRoad("Qartaba Chowk", "Thokar Niaz Baig", 9);
+    addRoad("Thokar Niaz Baig", "Wapda Town", 6);
+    addRoad("Gulberg", "Cantt", 6);
+    addRoad("Gulberg", "DHA", 7);
+    addRoad("Cantt", "DHA", 5);
+    addRoad("Cantt", "Airport", 7);
+    addRoad("DHA", "Airport", 6);
+}
+function sortStops() {
+    var arr = stops.slice();
+    for (var i = 0; i < arr.length - 1; i++) {
+        for (var j = 0; j < arr.length - i - 1; j++) {
+            if (arr[j].toLowerCase() > arr[j + 1].toLowerCase()) {
+                var temp = arr[j];
+                arr[j] = arr[j + 1];
+                arr[j + 1] = temp;
+            }
+        }
+    }
+    return arr;
+}
+function binarySearch(arr, name) {
+    var low = 0;
+    var high = arr.length - 1;
+    name = name.toLowerCase();
+    while (low <= high) {
+        var mid = Math.floor((low + high) / 2);
+        var m = arr[mid].toLowerCase();
+        if (m == name) {
+            return mid;
+        }
+        else if (m < name) {
+            low = mid + 1;
+        }
+        else {
+            high = mid - 1;
+        }
+    }
+    return -1;
+}
+function bfs(src, dest) {
+    var visited = [];
+    var parent = [];
+    for (var i = 0; i < stops.length; i++) {
+        visited[i] = false;
+        parent[i] = -1;
+    }
+    var q = new Queue();
+    q.enqueue(src);
+    visited[src] = true;
+    while (!q.isEmpty()) {
+        var u = q.dequeue();
+        if (u == dest) break;
+        for (var k = 0; k < graph[u].length; k++) {
+            var v = graph[u][k].to;
+            if (!visited[v]) {
+                visited[v] = true;
+                parent[v] = u;
+                q.enqueue(v);
+            }
+        }
+    }
+    return parent;
+}
+function dijkstra(src) {
+    var dist = [];
+    var parent = [];
+    for (var i = 0; i < stops.length; i++) {
+        dist[i] = Infinity;
+        parent[i] = -1;
+    }
+    dist[src] = 0;
+    var pq = new PriorityQueue();
+    pq.insert(src, 0);
+    while (!pq.isEmpty()) {
+        var cur = pq.removeMin();
+        var u = cur.node;
+        if (cur.dist > dist[u]) continue;
+
+        for (var k = 0; k < graph[u].length; k++) {
+            var v = graph[u][k].to;
+            var w = graph[u][k].dist;
+            if (dist[u] + w < dist[v]) {
+                dist[v] = dist[u] + w;
+                parent[v] = u;
+                pq.insert(v, dist[v]);
+            }
+        }
+    }
+    return { dist: dist, parent: parent };
+}
+function dfs(u, visited, order) {
+    visited[u] = true;
+    order.push(stops[u]);
+    for (var k = 0; k < graph[u].length; k++) {
+        var v = graph[u][k].to;
+        if (!visited[v]) {
+            dfs(v, visited, order);
+        }
+    }
+}
+function getPath(parent, src, dest) {
+    var s = new Stack();
+    var cur = dest;
+    while (cur != -1) {
+        s.push(cur);
+        if (cur == src) break;
+        cur = parent[cur];
+    }
+    if (cur != src) {
+        return [];
+    }
+    var path = [];
+    while (!s.isEmpty()) {
+        path.push(s.pop());
+    }
+    return path;
+}
+function getDistance(a, b) {
+    for (var k = 0; k < graph[a].length; k++) {
+        if (graph[a][k].to == b) {
+            return graph[a][k].dist;
+        }
+    }
+    return 0;
+}
+function fillDropdowns() {
+    var sorted = sortStops();
+    var from = document.getElementById("from");
+    var to = document.getElementById("to");
+    var oldFrom = from.value;
+    var oldTo = to.value;
+    from.innerHTML = "";
+    to.innerHTML = "";
+    for (var i = 0; i < sorted.length; i++) {
+        from.innerHTML += "<option>" + sorted[i] + "</option>";
+        to.innerHTML += "<option>" + sorted[i] + "</option>";
+    }
+    if (oldFrom != "") {
+        from.value = oldFrom;
+        to.value = oldTo;
+    }
+    else {
+        to.selectedIndex = 1;
+    }
+}
+function showPath(path, km, method) {
+    var res = document.getElementById("result");
+    if (path.length == 0) {
+        res.innerHTML = "<span class='error'>No route found!</span>";
+        return;
+    }
+    var names = [];
+    for (var i = 0; i < path.length; i++) {
+        names.push(stops[path[i]]);
+    }
+    res.innerHTML = "<b>Method:</b> " + method + "<br>" +
+        "<b>Route:</b> <span class='path'>" + names.join(" &rarr; ") + "</span><br>" +
+        "<b>Total Distance:</b> " + km + " km<br>" +
+        "<b>Number of Stops:</b> " + (path.length - 1);
+
+    searchHistory.addFirst(names[0] + " to " + names[names.length - 1] + " (" + method + ", " + km + " km)");
+    showHistory();
+}
+function findShortest() {
+    var a = document.getElementById("from").value;
+    var b = document.getElementById("to").value;
+    if (a == b) {
+        document.getElementById("result").innerHTML = "<span class='error'>Please select different stops</span>";
+        return;
+    }
+    var src = stopIndex[a];
+    var dest = stopIndex[b];
+    var d = dijkstra(src);
+    var path = getPath(d.parent, src, dest);
+    showPath(path, d.dist[dest], "Dijkstra");
+}
+function findLeastStops() {
+    var a = document.getElementById("from").value;
+    var b = document.getElementById("to").value;
+    if (a == b) {
+        document.getElementById("result").innerHTML = "<span class='error'>Please select different stops</span>";
+        return;
+    }
+    var src = stopIndex[a];
+    var dest = stopIndex[b];
+    var parent = bfs(src, dest);
+    var path = getPath(parent, src, dest);
+    var km = 0;
+    for (var i = 0; i < path.length - 1; i++) {
+        km += getDistance(path[i], path[i + 1]);
+    }
+    showPath(path, km, "BFS");
+}
+function searchStop() {
+    var name = document.getElementById("searchName").value.trim();
+    var res = document.getElementById("searchResult");
+    var sorted = sortStops();
+    var pos = binarySearch(sorted, name);
+    if (pos == -1) {
+        res.innerHTML = "<span class='error'>Stop not found</span>";
+        return;
+    }
+    var i = stopIndex[sorted[pos]];
+    var text = "<b>" + stops[i] + "</b> is connected to:<br>";
+    for (var k = 0; k < graph[i].length; k++) {
+        text += stops[graph[i][k].to] + " (" + graph[i][k].dist + " km)<br>";
+    }
+    res.innerHTML = text;
+}
+function exploreDFS() {
+    var name = document.getElementById("searchName").value.trim();
+    var res = document.getElementById("searchResult");
+    var sorted = sortStops();
+    var pos = binarySearch(sorted, name);
+    if (pos == -1) {
+        res.innerHTML = "<span class='error'>Stop not found</span>";
+        return;
+    }
+    var visited = [];
+    for (var i = 0; i < stops.length; i++) {
+        visited[i] = false;
+    }
+    var order = [];
+    dfs(stopIndex[sorted[pos]], visited, order);
+    res.innerHTML = "<b>DFS order from " + sorted[pos] + ":</b><br>" + order.join(", ");
+}
+function addNewRoad() {
+    var a = document.getElementById("stopA").value.trim();
+    var b = document.getElementById("stopB").value.trim();
+    var km = parseFloat(document.getElementById("km").value);
+    var res = document.getElementById("addResult");
+    if (a == "" || b == "" || isNaN(km) || km <= 0) {
+        res.innerHTML = "<span class='error'>Please fill all fields correctly</span>";
+        return;
+    }
+    if (a.toLowerCase() == b.toLowerCase()) {
+        res.innerHTML = "<span class='error'>Both stops are same</span>";
+        return;
+    }
+    // if stop already exist use the same name
+    var sorted = sortStops();
+    var p1 = binarySearch(sorted, a);
+    var p2 = binarySearch(sorted, b);
+    if (p1 != -1) a = sorted[p1];
+    if (p2 != -1) b = sorted[p2];
+
+    addRoad(a, b, km);
+    fillDropdowns();
+    res.innerHTML = "Road added between " + a + " and " + b + " (" + km + " km)";
+    document.getElementById("stopA").value = "";
+    document.getElementById("stopB").value = "";
+    document.getElementById("km").value = "";
+}
+function showHistory() {
+    var h = document.getElementById("history");
+    if (searchHistory.head == null) {
+        h.innerHTML = "No searches yet";
+        return;
+    }
+    var text = "";
+    var temp = searchHistory.head;
+    var n = 1;
+    while (temp != null) {
+        text += n + ". " + temp.data + "<br>";
+        temp = temp.next;
+        n++;
+    }
+    h.innerHTML = text;
+}
+function clearHistory() {
+    searchHistory.clear();
+    showHistory();
+}
+function showAllRoutes() {
+    var text = "";
+    for (var i = 0; i < stops.length; i++) {
+        text += "<b>" + stops[i] + "</b> &rarr; ";
+        var list = [];
+        for (var k = 0; k < graph[i].length; k++) {
+            list.push(stops[graph[i][k].to] + "(" + graph[i][k].dist + ")");
+        }
+        text += list.join(", ") + "<br>";
+    }
+    document.getElementById("allRoutes").innerHTML = text;
+}
+loadData();
+fillDropdowns();
+showHistory();
+</script>
+</body>
+</html>
