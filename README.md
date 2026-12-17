@@ -96,17 +96,9 @@ Note how the same trip (Shahdara to Airport) gives different routes: Dijkstra sa
 
 ## Demo Video
 
-[Watch the demo video](ADD-YOUR-VIDEO-LINK-HERE)
+Included in the project files.
 
 ---
-
-## Limitations
-
-- Distances are approximate, not from an official survey.
-- Roads added at run time are lost when the page is refreshed.
-- Adding the same road twice creates a duplicate edge.
-- No option to delete a road or stop.
-- Bus numbers, fares and timings are not included.
 
 ## Future Enhancements
 
